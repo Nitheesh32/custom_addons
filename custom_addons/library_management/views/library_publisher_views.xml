@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_library_publisher_list" model="ir.ui.view">
+        <field name="name">library.publisher.list</field>
+        <field name="model">library.publisher</field>
+        <field name="arch" type="xml">
+            <list string="Publishers" editable="bottom">
+                <field name="name" placeholder="e.g. O'Reilly Media, No Starch Press, Pearson"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_library_publisher_search" model="ir.ui.view">
+        <field name="name">library.publisher.search</field>
+        <field name="model">library.publisher</field>
+        <field name="arch" type="xml">
+            <search string="Search Publishers">
+                <field name="name"/>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_library_publisher" model="ir.actions.act_window">
+        <field name="name">Publishers</field>
+        <field name="res_model">library.publisher</field>
+        <field name="view_mode">list</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Register a publishing house!
+            </p>
+        </field>
+    </record>
+</odoo>

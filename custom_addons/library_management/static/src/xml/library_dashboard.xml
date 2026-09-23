@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="library_management.LibraryDashboardBanner">
+        <div class="library-dashboard-banner p-3 mb-3 bg-white shadow-sm rounded-3 border d-flex justify-content-between align-items-center">
+            <div>
+                <h4 class="mb-1 text-primary fw-bold"><i class="fa fa-university me-2"/>Library Management System</h4>
+                <p class="text-muted mb-0 small">Manage catalogues, active circulation, membership quotas, and automated fine enforcement.</p>
+            </div>
+            <div class="d-flex gap-2">
+                <span class="badge text-bg-primary fs-6 px-3 py-2 rounded-pill">Odoo 19 Ready</span>
+            </div>
+        </div>
+    </t>
+</templates>

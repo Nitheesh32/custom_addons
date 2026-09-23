@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_library_book_request_wizard_form" model="ir.ui.view">
+        <field name="name">library.book.request.wizard.form</field>
+        <field name="model">library.book.request.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Request / Reserve Book">
+                <sheet>
+                    <div class="alert alert-info" role="alert">
+                        Submit a reservation request for currently unavailable or upcoming books.
+                    </div>
+                    <group>
+                        <group>
+                            <field name="membership_id" readonly="1" options="{'no_open': True}"/>
+                        </group>
+                        <group>
+                            <field name="requested_date"/>
+                        </group>
+                    </group>
+                    <separator string="Books Requested"/>
+                    <field name="book_ids" widget="many2many_tags" placeholder="Select books to reserve..."/>
+                </sheet>
+                <footer>
+                    <button name="action_request_books" string="Submit Request" type="object" class="btn-primary"/>
+                    <button string="Cancel" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_library_book_request_wizard" model="ir.actions.act_window">
+        <field name="name">Book Request Wizard</field>
+        <field name="res_model">library.book.request.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+</odoo>

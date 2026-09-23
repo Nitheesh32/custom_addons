@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_library_book_type_list" model="ir.ui.view">
+        <field name="name">library.book.type.list</field>
+        <field name="model">library.book.type</field>
+        <field name="arch" type="xml">
+            <list string="Book Types" editable="bottom">
+                <field name="name" placeholder="e.g. Textbook, Novel, Reference, Journal, Research Paper"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_library_book_type_search" model="ir.ui.view">
+        <field name="name">library.book.type.search</field>
+        <field name="model">library.book.type</field>
+        <field name="arch" type="xml">
+            <search string="Search Book Types">
+                <field name="name"/>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_library_book_type" model="ir.actions.act_window">
+        <field name="name">Book Types</field>
+        <field name="res_model">library.book.type</field>
+        <field name="view_mode">list</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Add a new book type or classification!
+            </p>
+        </field>
+    </record>
+</odoo>

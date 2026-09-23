@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_library_return_book_wizard_form" model="ir.ui.view">
+        <field name="name">library.return.book.wizard.form</field>
+        <field name="model">library.return.book.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Return Books">
+                <sheet>
+                    <div class="alert alert-info" role="alert">
+                        Select the issued circulation items being returned by this member today. Overdue fines will be computed automatically.
+                    </div>
+                    <group>
+                        <group>
+                            <field name="membership_id" readonly="1" options="{'no_open': True}"/>
+                        </group>
+                        <group>
+                            <field name="return_date"/>
+                        </group>
+                    </group>
+                    <separator string="Active Issued Books"/>
+                    <field name="history_ids" domain="[('member_id', '=', membership_id), ('status', '=', 'issued')]">
+                        <list string="Issued Books" create="false" delete="false">
+                            <field name="book_id"/>
+                            <field name="issued_date"/>
+                            <field name="due_date"/>
+                            <field name="late_days"/>
+                            <field name="fine_amount" widget="monetary"/>
+                            <field name="status" widget="badge" decoration-warning="status == 'issued'"/>
+                        </list>
+                    </field>
+                </sheet>
+                <footer>
+                    <button name="action_return_books" string="Confirm Return" type="object" class="btn-primary"/>
+                    <button string="Cancel" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_library_return_book_wizard" model="ir.actions.act_window">
+        <field name="name">Return Book Wizard</field>
+        <field name="res_model">library.return.book.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+</odoo>

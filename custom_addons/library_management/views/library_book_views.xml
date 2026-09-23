@@ -1,0 +1,193 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Book List View -->
+    <record id="view_library_book_list" model="ir.ui.view">
+        <field name="name">library.book.list</field>
+        <field name="model">library.book</field>
+        <field name="arch" type="xml">
+            <list string="Library Books" sample="1">
+                <field name="name" string="Book Title"/>
+                <field name="isbn"/>
+                <field name="publish_date"/>
+                <field name="author_id"/>
+                <field name="category_id"/>
+                <field name="book_type_id"/>
+                <field name="total_copies" string="Total"/>
+                <field name="available_copies" string="Available"/>
+                <field name="price" widget="monetary"/>
+                <field name="currency_id" column_invisible="True"/>
+                <field name="status" widget="badge" decoration-success="status == 'available'" decoration-danger="status == 'not_available'"/>
+            </list>
+        </field>
+    </record>
+
+    <!-- Book Form View -->
+    <record id="view_library_book_form" model="ir.ui.view">
+        <field name="name">library.book.form</field>
+        <field name="model">library.book</field>
+        <field name="arch" type="xml">
+            <form string="Book">
+                <header>
+                    <field name="status" widget="statusbar" statusbar_visible="available,not_available"/>
+                </header>
+                <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_view_shelves" type="object" class="oe_stat_button" icon="fa-archive">
+                            <field name="shelf_count" widget="statinfo" string="Shelves"/>
+                        </button>
+                    </div>
+                    <field name="photo" widget="image" class="oe_avatar" options="{'preview_image': 'photo', 'size': [90, 90]}"/>
+                    <div class="oe_title">
+                        <label for="name" string="Book Title" class="oe_edit_only"/>
+                        <h1 class="d-flex flex-row align-items-center">
+                            <field name="name" placeholder="e.g. Python Crash Course"/>
+                        </h1>
+                        <div class="d-flex align-items-center gap-2 mt-1">
+                            <span class="text-muted fw-bold">Price:</span>
+                            <field name="price" widget="monetary" options="{'currency_field': 'currency_id'}" class="oe_inline fw-bold text-primary"/>
+                            <field name="currency_id" invisible="1"/>
+                        </div>
+                    </div>
+                    <group>
+                        <group name="meta_group_1" string="Publication &amp; Storage">
+                            <field name="isbn" placeholder="e.g. 978-1593279288"/>
+                            <field name="publish_date"/>
+                            <field name="author_id"/>
+                            <field name="shelf_ids" widget="many2many_tags" options="{'color_field': 'color', 'no_create_edit': True}" placeholder="Assign shelves..."/>
+                        </group>
+                        <group name="meta_group_2" string="Classification &amp; Copies">
+                            <field name="category_id"/>
+                            <field name="book_type_id"/>
+                            <field name="publisher_id"/>
+                            <field name="language_id"/>
+                            <field name="total_copies"/>
+                            <field name="issued_copies" readonly="1"/>
+                            <field name="reserved_copies" readonly="1"/>
+                            <field name="available_copies" readonly="1" class="fw-bold text-success"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Circulation History" name="book_history">
+                            <field name="book_history_ids" readonly="1">
+                                <list string="Circulation History">
+                                    <field name="member_id"/>
+                                    <field name="member_type"/>
+                                    <field name="issued_date"/>
+                                    <field name="due_date"/>
+                                    <field name="returned_date"/>
+                                    <field name="late_days"/>
+                                    <field name="fine_amount" widget="monetary"/>
+                                    <field name="status" widget="badge" decoration-info="status == 'issued'" decoration-success="status == 'returned'" decoration-warning="status == 'damaged'" decoration-danger="status == 'lost'"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Book Requests" name="book_requests">
+                            <field name="book_request_ids" readonly="1">
+                                <list string="Reservation Requests">
+                                    <field name="member_id"/>
+                                    <field name="member_type"/>
+                                    <field name="requested_date"/>
+                                    <field name="status" widget="badge" decoration-warning="status == 'requested'" decoration-info="status == 'approved'" decoration-primary="status == 'reserved'" decoration-success="status == 'issued'" decoration-danger="status in ('cancelled', 'rejected')"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Description &amp; Notes" name="book_description">
+                            <field name="description" placeholder="Provide a synopsis or description of the book..."/>
+                        </page>
+                    </notebook>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <!-- Book Kanban View -->
+    <record id="view_library_book_kanban" model="ir.ui.view">
+    <field name="name">library.book.kanban</field>
+    <field name="model">library.book</field>
+    <field name="arch" type="xml">
+        <kanban sample="1" class="o_kanban_dashboard">
+            <field name="id"/>
+            <field name="name"/>
+            <field name="author_id"/>
+            <field name="category_id"/>
+            <field name="status"/>
+            <field name="available_copies"/>
+            <field name="total_copies"/>
+            <field name="price"/>
+            <field name="currency_id"/>
+            <templates>
+                <t t-name="card">
+                    <div class="oe_kanban_global_click d-flex p-3 gap-3 rounded shadow-sm border">
+                        <div class="o_kanban_image" style="width: 80px; min-width: 80px; height: 110px;">
+                            <field name="photo" widget="image" class="w-100 h-100 object-fit-cover rounded" options="{'zoom': false}" alt="Book Cover"/>
+                        </div>
+                        <div class="d-flex flex-column justify-content-between flex-grow-1 overflow-hidden">
+                            <div>
+                                <div class="fw-bold fs-6 text-truncate text-dark" t-att-title="record.name.value">
+                                    <field name="name"/>
+                                </div>
+                                <div class="text-muted small text-truncate">
+                                    <i class="fa fa-user-o me-1"/> <field name="author_id"/>
+                                </div>
+                                <div class="text-muted small text-truncate" t-if="record.category_id.value">
+                                    <i class="fa fa-tag me-1"/> <field name="category_id"/>
+                                </div>
+                            </div>
+                            <div class="mt-2 pt-2 border-top d-flex justify-content-between align-items-center">
+                                <span t-if="record.status.raw_value == 'available'" class="badge text-bg-success rounded-pill px-2 py-1">
+                                    <i class="fa fa-check-circle me-1"/> Available
+                                </span>
+                                <span t-if="record.status.raw_value != 'available'" class="badge text-bg-danger rounded-pill px-2 py-1">
+                                    <i class="fa fa-times-circle me-1"/> Unavailable
+                                </span>
+                                <div class="small fw-semibold text-secondary">
+                                    Copies: <span class="fw-bold text-dark"><field name="available_copies"/></span> / <field name="total_copies"/>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </t>
+            </templates>
+        </kanban>
+    </field>
+</record>
+
+<!--    &lt;!&ndash; Book Search View &ndash;&gt;-->
+<!--    <record id="view_library_book_search" model="ir.ui.view">-->
+<!--        <field name="name">library.book.search</field>-->
+<!--        <field name="model">library.book</field>-->
+<!--        <field name="arch" type="xml">-->
+<!--            <search string="Search Books">-->
+<!--                <field name="name" string="Book Title"/>-->
+<!--                <field name="isbn"/>-->
+<!--                <field name="author_id"/>-->
+<!--                <field name="publisher_id"/>-->
+<!--                <field name="category_id"/>-->
+<!--                <field name="shelf_ids"/>-->
+<!--                <separator/>-->
+<!--                <filter string="Available Books" name="filter_available" domain="[('status', '=', 'available')]"/>-->
+<!--                <filter string="Unavailable Books" name="filter_unavailable" domain="[('status', '=', 'not_available')]"/>-->
+<!--                <group expand="0" string="Group By">-->
+<!--                    <filter string="Author" name="group_author" context="{'group_by': 'author_id'}"/>-->
+<!--                    <filter string="Category" name="group_category" context="{'group_by': 'category_id'}"/>-->
+<!--                    <filter string="Book Type" name="group_book_type" context="{'group_by': 'book_type_id'}"/>-->
+<!--                    <filter string="Publisher" name="group_publisher" context="{'group_by': 'publisher_id'}"/>-->
+<!--                    <filter string="Availability Status" name="group_status" context="{'group_by': 'status'}"/>-->
+<!--                </group>-->
+<!--            </search>-->
+<!--        </field>-->
+<!--    </record>-->
+
+    <record id="action_library_book" model="ir.actions.act_window">
+        <field name="name">Books Catalogue</field>
+        <field name="res_model">library.book</field>
+        <field name="view_mode">kanban,list,form</field>
+<!--        <field name="search_view_id" ref="view_library_book_search"/>-->
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Add a new book to your library catalogue!
+            </p>
+        </field>
+    </record>
+</odoo>

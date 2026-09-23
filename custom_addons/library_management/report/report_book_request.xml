@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="action_report_library_book_request" model="ir.actions.report">
+        <field name="name">Book Requests Report (PDF)</field>
+        <field name="model">library.book.request</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">library_management.report_book_request_template</field>
+        <field name="report_file">library_management.report_book_request_template</field>
+        <field name="binding_model_id" ref="model_library_book_request"/>
+        <field name="binding_type">report</field>
+    </record>
+</odoo>

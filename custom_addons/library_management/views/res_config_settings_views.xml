@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="res_config_settings_view_form_library" model="ir.ui.view">
+        <field name="name">res.config.settings.view.form.inherit.library</field>
+        <field name="model">res.config.settings</field>
+        <field name="priority" eval="90"/>
+        <field name="inherit_id" ref="base.res_config_settings_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//form" position="inside">
+                <app data-string="Library Management" string="Library Management" name="library_management" groups="library_management.group_library_manager">
+                    <block title="Circulation &amp; Overdue Fines" id="library_circulation_settings">
+                        <setting id="library_fine_setting" help="Specify the fine amount charged per overdue day">
+                            <field name="fine_per_day" class="oe_inline"/>
+                            <span class="o_form_label oe_inline"> / day</span>
+                        </setting>
+                        <setting id="library_borrow_duration_setting" help="Set standard borrowing duration in days">
+                            <field name="borrow_duration_days" class="oe_inline"/>
+                            <span class="o_form_label oe_inline"> days</span>
+                        </setting>
+                    </block>
+                </app>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="action_library_config_settings" model="ir.actions.act_window">
+        <field name="name">Library Settings</field>
+        <field name="res_model">res.config.settings</field>
+        <field name="view_mode">form</field>
+        <field name="context">{'module': 'library_management'}</field>
+    </record>
+</odoo>
