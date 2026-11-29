@@ -28,7 +28,7 @@ pipeline {
 
                         try {
                             [System.IO.File]::WriteAllText($keyFile, $env:SSH_PRIVATE_KEY, [System.Text.Encoding]::ASCII)
-                            $sshOptions = @('-i', $keyFile, '-o', 'IdentitiesOnly=yes', '-o', 'StrictHostKeyChecking=yes')
+                            $sshOptions = @( '-i', $keyFile, '-o', 'IdentitiesOnly=yes', '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=NUL')
                             $remote = "$($env:EC2_USER)@$($env:EC2_HOST)"
 
                             & ssh @sshOptions $remote "mkdir -p '$($env:CUSTOM_ADDONS_PATH)'"
