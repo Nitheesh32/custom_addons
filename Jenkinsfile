@@ -14,7 +14,7 @@ pipeline {
         stage('Test') {
             steps {
                 echo 'Testing...'
-                sh 'python -m compileall .'
+                bat 'python -m compileall .'
                 echo 'Test completed.'
             }
         }
@@ -22,16 +22,39 @@ pipeline {
             steps {
                 echo 'Deploying...'
                 withCredentials([string(credentialsId: 'EC2_SSH_PRIVATE_KEY', variable: 'SSH_PRIVATE_KEY')]) {
-                    sh '''
-                        set +x
-                        set -eu
-                        umask 077
-                        key_file="$(mktemp)"
-                        trap 'rm -f "$key_file"' EXIT
-                        printf '%s\\n' "$SSH_PRIVATE_KEY" > "$key_file"
-                        rsync -az -e "ssh -i $key_file -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes" custom_addons/ "$EC2_USER@$EC2_HOST:$CUSTOM_ADDONS_PATH/"
-                        ssh -i "$key_file" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes "$EC2_USER@$EC2_HOST" "systemctl restart your-service"
+                    writeFile file: 'deploy.ps1', text: '''
+                        $ErrorActionPreference = 'Stop'
+                        $keyFile = Join-Path $env:TEMP ("odoo-deploy-{0}.key" -f [guid]::NewGuid().ToString())
+
+                        try {
+                            [System.IO.File]::WriteAllText($keyFile, $env:SSH_PRIVATE_KEY, [System.Text.Encoding]::ASCII)
+                            $sshOptions = @('-i', $keyFile, '-o', 'IdentitiesOnly=yes', '-o', 'StrictHostKeyChecking=yes')
+                            $remote = "$($env:EC2_USER)@$($env:EC2_HOST)"
+
+                            & ssh @sshOptions $remote "mkdir -p '$($env:CUSTOM_ADDONS_PATH)'"
+                            if ($LASTEXITCODE -ne 0) {
+                                throw "Failed to create remote custom addons directory (exit code $LASTEXITCODE)"
+                            }
+
+                            Get-ChildItem -Force 'custom_addons' | ForEach-Object {
+                                & scp @sshOptions -r $_.FullName "${remote}:$($env:CUSTOM_ADDONS_PATH)/"
+                                if ($LASTEXITCODE -ne 0) {
+                                    throw "Failed to copy $($_.Name) to the EC2 instance (exit code $LASTEXITCODE)"
+                                }
+                            }
+
+                            & ssh @sshOptions $remote 'systemctl restart your-service'
+                            if ($LASTEXITCODE -ne 0) {
+                                throw "Failed to restart the remote service (exit code $LASTEXITCODE)"
+                            }
+                        }
+                        finally {
+                            if (Test-Path -LiteralPath $keyFile) {
+                                Remove-Item -LiteralPath $keyFile -Force
+                            }
+                        }
                     '''
+                    bat 'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File deploy.ps1'
                 }
             }
         }
