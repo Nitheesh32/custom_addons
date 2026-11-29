@@ -21,7 +21,7 @@ pipeline {
         stage('Deploy') {
             steps {
                 echo 'Deploying...'
-                withCredentials([sshUserPrivateKey(credentialsId: 'EC2_SSH_PRIVATE_KEY', variable: 'SSH_PRIVATE_KEY')]) {
+                withCredentials([sshUserPrivateKey(credentialsId: 'EC2_SSH_PRIVATE_KEY',keyFileVariable: 'SSH_PRIVATE_KEY',usernameVariable: 'SSH_USERNAME')]) {
                     writeFile file: 'deploy.ps1', text: '''
                         $ErrorActionPreference = 'Stop'
                         $keyFile = Join-Path $env:TEMP ("odoo-deploy-{0}.key" -f [guid]::NewGuid().ToString())
