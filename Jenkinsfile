@@ -25,71 +25,91 @@ pipeline {
             }
         }
 
-        stage('Deploy') {
-            steps {
-                echo 'Deploying using Windows PowerShell and rsync...'
 
-                withCredentials([
-                    sshUserPrivateKey(
-                        credentialsId: 'EC2_SSH_PRIVATE_KEY',
-                        keyFileVariable: 'SSH_PRIVATE_KEY',
-                        usernameVariable: 'SSH_USERNAME'
+stage('Deploy') {
+    steps {
+        echo 'Deploying using Windows PowerShell and rsync...'
+
+        withCredentials([
+            sshUserPrivateKey(
+                credentialsId: 'EC2_SSH_PRIVATE_KEY',
+                keyFileVariable: 'SSH_PRIVATE_KEY',
+                usernameVariable: 'SSH_USERNAME'
+            )
+        ]) {
+
+            powershell '''
+                $ErrorActionPreference = 'Stop'
+
+                $keyFile = $env:SSH_PRIVATE_KEY
+
+                try {
+                    # Restrict private key permissions
+                    $currentUser = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+
+                    icacls $keyFile /inheritance:r | Out-Null
+                    icacls $keyFile /grant:r "$($currentUser):(R)" | Out-Null
+
+                    Write-Host "Private key permissions updated."
+
+                    # SSH options
+                    $sshOptions = @(
+                        "-i", $keyFile,
+                        "-o", "IdentitiesOnly=yes",
+                        "-o", "StrictHostKeyChecking=no",
+                        "-o", "UserKnownHostsFile=NUL"
                     )
-                ]) {
 
-                    powershell '''
-                        $ErrorActionPreference = 'Stop'
+                    $remote = "$($env:EC2_USER)@$($env:EC2_HOST)"
 
-                        $keyFile = $env:SSH_PRIVATE_KEY
+                    # Test SSH connection
+                    Write-Host "Testing SSH connection..."
 
-                        try {
-                            if (-not (Test-Path $keyFile)) {
-                                throw "SSH private key file not found"
-                            }
+                    & ssh @sshOptions $remote "whoami"
 
-                            $sshOptions = @(
-                                "-i", $keyFile,
-                                "-o", "IdentitiesOnly=yes",
-                                "-o", "StrictHostKeyChecking=no"
-                            )
+                    if ($LASTEXITCODE -ne 0) {
+                        throw "SSH connection failed"
+                    }
 
-                            $remote = "$($env:EC2_USER)@$($env:EC2_HOST)"
+                    # Create remote addons directory
+                    Write-Host "Creating remote addons directory..."
 
-                            Write-Host "Creating remote addons directory..."
+                    & ssh @sshOptions $remote "mkdir -p '$($env:CUSTOM_ADDONS_PATH)'"
 
-                            & ssh @sshOptions $remote "mkdir -p '$($env:CUSTOM_ADDONS_PATH)'"
+                    if ($LASTEXITCODE -ne 0) {
+                        throw "Failed to create remote addons directory"
+                    }
 
-                            if ($LASTEXITCODE -ne 0) {
-                                throw "Failed to create remote directory"
-                            }
+                    # Transfer addons using rsync
+                    Write-Host "Transferring addons..."
 
-                            Write-Host "Transferring addons using rsync..."
+                    & rsync -avz `
+                        -e "ssh -i `"$keyFile`" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL" `
+                        "custom_addons/" `
+                        "${remote}:$($env:CUSTOM_ADDONS_PATH)/"
 
-                            & rsync -avz `
-                                -e "ssh -i `"$keyFile`" -o StrictHostKeyChecking=no" `
-                                "custom_addons/" `
-                                "${remote}:$($env:CUSTOM_ADDONS_PATH)/"
+                    if ($LASTEXITCODE -ne 0) {
+                        throw "Rsync deployment failed"
+                    }
 
-                            if ($LASTEXITCODE -ne 0) {
-                                throw "Rsync deployment failed"
-                            }
+                    # Restart Odoo
+                    Write-Host "Restarting Odoo service..."
 
-                            Write-Host "Restarting Odoo service..."
+                    & ssh @sshOptions $remote "sudo systemctl restart odoo-server"
 
-                            & ssh @sshOptions $remote "sudo systemctl restart odoo-server"
+                    if ($LASTEXITCODE -ne 0) {
+                        throw "Failed to restart Odoo service"
+                    }
 
-                            if ($LASTEXITCODE -ne 0) {
-                                throw "Odoo service restart failed"
-                            }
-
-                            Write-Host "Deployment completed successfully."
-                        }
-                        finally {
-                            Write-Host "Deployment process finished."
-                        }
-                    '''
+                    Write-Host "Deployment completed successfully."
                 }
-            }
+                finally {
+                    Write-Host "Deployment stage finished."
+                }
+            '''
         }
+    }
+}
+
     }
 }
