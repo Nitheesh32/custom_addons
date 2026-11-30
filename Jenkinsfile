@@ -25,107 +25,202 @@ pipeline {
             }
         }
         
-stage('Deploy') {
-    steps {
-        echo 'Deploying using Windows PowerShell and rsync...'
 
-        withCredentials([
-            sshUserPrivateKey(
-                credentialsId: 'EC2_SSH_PRIVATE_KEY',
-                keyFileVariable: 'SSH_PRIVATE_KEY',
-                usernameVariable: 'SSH_USERNAME'
-            )
-        ]) {
 
-            powershell '''
-                $ErrorActionPreference = 'Stop'
+pipeline {
+    agent any
 
-                $keyFile = $env:SSH_PRIVATE_KEY
+    environment {
+        EC2_HOST = credentials('ec2-instance')
+        CUSTOM_ADDONS_PATH = credentials('addons-path')
 
-                try {
-                    # Verify private key file
-                    if (-not (Test-Path $keyFile)) {
-                        throw "SSH private key file not found: $keyFile"
-                    }
+        // Change this if your WSL distribution has a different name
+        WSL_DISTRO = 'Ubuntu-24.04'
+    }
 
-                    # Restrict private key permissions using Windows icacls
-                    $icacls = "$env:WINDIR\\System32\\icacls.exe"
+    stages {
 
-                    if (-not (Test-Path $icacls)) {
-                        throw "icacls.exe not found at: $icacls"
-                    }
+        stage('Checkout') {
+            steps {
+                git branch: 'main',
+                    url: 'https://github.com/Nitheesh32/custom_addons.git'
+            }
+        }
 
-                    $currentUser = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+        stage('Test') {
+            steps {
+                echo 'Testing Python addons...'
 
-                    Write-Host "Configuring private key permissions for $currentUser..."
+                bat 'python -m compileall custom_addons'
 
-                    & $icacls $keyFile /inheritance:r
-                    if ($LASTEXITCODE -ne 0) {
-                        throw "Failed to remove inherited private key permissions"
-                    }
+                echo 'Test completed successfully.'
+            }
+        }
 
-                    & $icacls $keyFile /grant:r "$($currentUser):(R)"
-                    if ($LASTEXITCODE -ne 0) {
-                        throw "Failed to set private key permissions"
-                    }
+        stage('Deploy') {
+            steps {
+                echo 'Deploying using WSL Ubuntu, SSH and rsync...'
 
-                    Write-Host "Private key permissions updated."
-
-                    # SSH options
-                    $sshOptions = @(
-                        "-i", $keyFile,
-                        "-o", "IdentitiesOnly=yes",
-                        "-o", "StrictHostKeyChecking=no",
-                        "-o", "UserKnownHostsFile=NUL"
+                withCredentials([
+                    sshUserPrivateKey(
+                        credentialsId: 'EC2_SSH_PRIVATE_KEY',
+                        keyFileVariable: 'SSH_PRIVATE_KEY',
+                        usernameVariable: 'SSH_USERNAME'
                     )
+                ]) {
 
-                    $remote = "$($env:EC2_USER)@$($env:EC2_HOST)"
+                    powershell '''
+                        $ErrorActionPreference = 'Stop'
 
-                    # Test SSH connection
-                    Write-Host "Testing SSH connection..."
+                        try {
 
-                    & ssh @sshOptions $remote "whoami"
+                            # Get Windows private key path
+                            $keyFile = $env:SSH_PRIVATE_KEY
 
-                    if ($LASTEXITCODE -ne 0) {
-                        throw "SSH connection failed"
-                    }
+                            if (-not (Test-Path $keyFile)) {
+                                throw "SSH private key not found"
+                            }
 
-                    # Create remote addons directory
-                    Write-Host "Creating remote addons directory..."
+                            # Convert Windows paths to WSL paths
+                            Write-Host "Converting paths for WSL..."
 
-                    & ssh @sshOptions $remote "mkdir -p '$($env:CUSTOM_ADDONS_PATH)'"
+                            $keyWsl = & wsl.exe -d $env:WSL_DISTRO -- wslpath -u "$keyFile"
 
-                    if ($LASTEXITCODE -ne 0) {
-                        throw "Failed to create remote addons directory"
-                    }
+                            if ($LASTEXITCODE -ne 0) {
+                                throw "Failed to convert SSH key path"
+                            }
 
-                    # Transfer addons using rsync
-                    Write-Host "Transferring addons..."
+                            $workspaceWsl = & wsl.exe -d $env:WSL_DISTRO -- wslpath -u "$env:WORKSPACE"
 
-                    & scp -i $keyFile -o StrictHostKeyChecking=accept-new -r "$env:WORKSPACE/custom_addons/" "$SSH_USERNAME@$EC2_HOST`:$CUSTOM_ADDONS_PATH/"
+                            if ($LASTEXITCODE -ne 0) {
+                                throw "Failed to convert workspace path"
+                            }
 
-if ($LASTEXITCODE -ne 0) {
-    throw "SCP transfer failed"
+                            $keyWsl = $keyWsl.Trim()
+                            $workspaceWsl = $workspaceWsl.Trim()
+
+                            Write-Host "WSL key path: $keyWsl"
+                            Write-Host "WSL workspace: $workspaceWsl"
+
+                            # Bash deployment script
+                            $bashScript = @'
+set -euo pipefail
+
+KEY_FILE="$1"
+WORKSPACE="$2"
+SSH_USER="$3"
+EC2_HOST="$4"
+ADDONS_PATH="$5"
+
+REMOTE="$SSH_USER@$EC2_HOST"
+SOURCE_DIR="$WORKSPACE/custom_addons"
+
+echo "Checking WSL requirements..."
+
+command -v ssh >/dev/null || {
+    echo "SSH client is not installed"
+    exit 1
 }
 
-                    # Restart Odoo
-                    Write-Host "Restarting Odoo service..."
+command -v rsync >/dev/null || {
+    echo "rsync is not installed in WSL"
+    exit 1
+}
 
-                    & ssh @sshOptions $remote "sudo systemctl restart odoo-server"
+# Verify source directory
+if [ ! -d "$SOURCE_DIR" ]; then
+    echo "Custom addons directory not found: $SOURCE_DIR"
+    exit 1
+fi
 
-                    if ($LASTEXITCODE -ne 0) {
-                        throw "Failed to restart Odoo service"
-                    }
+# Copy key to Linux temporary directory
+# This avoids Windows permission problems with SSH
+TEMP_KEY=$(mktemp)
 
-                    Write-Host "Deployment completed successfully."
+trap 'rm -f "$TEMP_KEY"' EXIT
+
+cp "$KEY_FILE" "$TEMP_KEY"
+chmod 600 "$TEMP_KEY"
+
+# SSH options
+SSH_OPTS=(
+    -i "$TEMP_KEY"
+    -o IdentitiesOnly=yes
+    -o StrictHostKeyChecking=accept-new
+    -o LogLevel=ERROR
+)
+
+echo "Testing SSH connection..."
+
+ssh "${SSH_OPTS[@]}" "$REMOTE" "whoami"
+
+echo "SSH connection successful."
+
+# Create remote addons directory
+echo "Creating remote addons directory..."
+
+REMOTE_DIR_Q=$(printf '%q' "$ADDONS_PATH")
+REMOTE_OWNER_Q=$(printf '%q' "$SSH_USER:$SSH_USER")
+
+ssh "${SSH_OPTS[@]}" "$REMOTE" \
+    "sudo mkdir -p $REMOTE_DIR_Q && sudo chown -R $REMOTE_OWNER_Q $REMOTE_DIR_Q"
+
+echo "Remote directory ready."
+
+# Transfer addons using rsync
+echo "Transferring addons using rsync..."
+
+rsync -az \
+    --human-readable \
+    --itemize-changes \
+    --exclude='__pycache__/' \
+    --exclude='*.pyc' \
+    -e "ssh -i $TEMP_KEY -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o LogLevel=ERROR" \
+    "$SOURCE_DIR/" \
+    "$REMOTE:$ADDONS_PATH/"
+
+echo "Addon transfer completed."
+
+# Restart Odoo
+echo "Restarting Odoo service..."
+
+ssh "${SSH_OPTS[@]}" "$REMOTE" \
+    "sudo systemctl restart odoo-server"
+
+echo "Checking Odoo service status..."
+
+ssh "${SSH_OPTS[@]}" "$REMOTE" \
+    "sudo systemctl is-active odoo-server"
+
+echo "Deployment completed successfully."
+'@
+
+                            Write-Host "Starting WSL deployment..."
+
+                            & wsl.exe -d $env:WSL_DISTRO -- bash -lc $bashScript _ `
+                                "$keyWsl" `
+                                "$workspaceWsl" `
+                                "$env:SSH_USERNAME" `
+                                "$env:EC2_HOST" `
+                                "$env:CUSTOM_ADDONS_PATH"
+
+                            if ($LASTEXITCODE -ne 0) {
+                                throw "WSL deployment failed"
+                            }
+
+                            Write-Host "Deployment successful."
+
+                        }
+                        finally {
+                            Write-Host "Deployment stage finished."
+                        }
+                    '''
                 }
-                finally {
-                    Write-Host "Deployment stage finished."
-                }
-            '''
+            }
         }
     }
 }
+
 
 
     }
