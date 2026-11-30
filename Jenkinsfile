@@ -4,34 +4,6 @@ pipeline {
 
     environment {
         EC2_HOST = credentials('ec2-instance')
-        EC2_USER = credentials('ec2-user')
-        CUSTOM_ADDONS_PATH = credentials('addons-path')
-    }
-
-    stages {
-
-        stage('Checkout') {
-            steps {
-                git branch: 'main',
-                    url: 'https://github.com/Nitheesh32/custom_addons.git'
-            }
-        }
-
-        stage('Test') {
-            steps {
-                echo 'Testing...'
-                bat 'python -m compileall custom_addons'
-                echo 'Test completed.'
-            }
-        }
-        
-
-
-pipeline {
-    agent any
-
-    environment {
-        EC2_HOST = credentials('ec2-instance')
         CUSTOM_ADDONS_PATH = credentials('addons-path')
 
         // Change this if your WSL distribution has a different name
@@ -218,10 +190,5 @@ echo "Deployment completed successfully."
                 }
             }
         }
-    }
-}
-
-
-
     }
 }
