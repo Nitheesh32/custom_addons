@@ -5,8 +5,6 @@ pipeline {
     environment {
         EC2_HOST = credentials('ec2-instance')
         CUSTOM_ADDONS_PATH = credentials('addons-path')
-
-        // Change this if your WSL distribution has a different name
         WSL_DISTRO = 'Ubuntu-24.04'
     }
 
@@ -46,30 +44,57 @@ pipeline {
 
                         try {
 
-                            # Get Windows private key path
+                            # Locate WSL executable
+                            $wslExe = "$env:WINDIR\\System32\\wsl.exe"
+
+                            if (-not (Test-Path $wslExe)) {
+                                throw "WSL executable not found: $wslExe"
+                            }
+
+                            Write-Host "WSL executable: $wslExe"
+
+                            # Verify private key
                             $keyFile = $env:SSH_PRIVATE_KEY
 
                             if (-not (Test-Path $keyFile)) {
-                                throw "SSH private key not found"
+                                throw "SSH private key not found: $keyFile"
                             }
 
-                            # Convert Windows paths to WSL paths
+                            # Check WSL distribution
+                            Write-Host "Checking WSL distribution..."
+
+                            & $wslExe -d $env:WSL_DISTRO -- bash -c "whoami"
+
+                            if ($LASTEXITCODE -ne 0) {
+                                throw "Unable to access WSL distribution: $env:WSL_DISTRO"
+                            }
+
+                            # Check SSH and rsync
+                            Write-Host "Checking SSH and rsync..."
+
+                            & $wslExe -d $env:WSL_DISTRO -- bash -c "command -v ssh && command -v rsync"
+
+                            if ($LASTEXITCODE -ne 0) {
+                                throw "SSH or rsync is missing in WSL"
+                            }
+
+                            # Convert Windows paths to Linux paths
                             Write-Host "Converting paths for WSL..."
 
-                            $keyWsl = & wsl.exe -d $env:WSL_DISTRO -- wslpath -u "$keyFile"
+                            $keyWsl = & $wslExe -d $env:WSL_DISTRO -- wslpath -u "$keyFile"
 
                             if ($LASTEXITCODE -ne 0) {
                                 throw "Failed to convert SSH key path"
                             }
 
-                            $workspaceWsl = & wsl.exe -d $env:WSL_DISTRO -- wslpath -u "$env:WORKSPACE"
+                            $workspaceWsl = & $wslExe -d $env:WSL_DISTRO -- wslpath -u "$env:WORKSPACE"
 
                             if ($LASTEXITCODE -ne 0) {
                                 throw "Failed to convert workspace path"
                             }
 
-                            $keyWsl = $keyWsl.Trim()
-                            $workspaceWsl = $workspaceWsl.Trim()
+                            $keyWsl = ($keyWsl | Out-String).Trim()
+                            $workspaceWsl = ($workspaceWsl | Out-String).Trim()
 
                             Write-Host "WSL key path: $keyWsl"
                             Write-Host "WSL workspace: $workspaceWsl"
@@ -87,28 +112,23 @@ ADDONS_PATH="$5"
 REMOTE="$SSH_USER@$EC2_HOST"
 SOURCE_DIR="$WORKSPACE/custom_addons"
 
-echo "Checking WSL requirements..."
+echo "Checking deployment source..."
 
-command -v ssh >/dev/null || {
-    echo "SSH client is not installed"
+if [ ! -f "$KEY_FILE" ]; then
+    echo "SSH key file not found: $KEY_FILE"
     exit 1
-}
+fi
 
-command -v rsync >/dev/null || {
-    echo "rsync is not installed in WSL"
-    exit 1
-}
-
-# Verify source directory
 if [ ! -d "$SOURCE_DIR" ]; then
     echo "Custom addons directory not found: $SOURCE_DIR"
     exit 1
 fi
 
-# Copy key to Linux temporary directory
-# This avoids Windows permission problems with SSH
-TEMP_KEY=$(mktemp)
+command -v ssh >/dev/null || exit 1
+command -v rsync >/dev/null || exit 1
 
+# Create Linux temporary copy of SSH key
+TEMP_KEY=$(mktemp)
 trap 'rm -f "$TEMP_KEY"' EXIT
 
 cp "$KEY_FILE" "$TEMP_KEY"
@@ -137,7 +157,7 @@ REMOTE_OWNER_Q=$(printf '%q' "$SSH_USER:$SSH_USER")
 ssh "${SSH_OPTS[@]}" "$REMOTE" \
     "sudo mkdir -p $REMOTE_DIR_Q && sudo chown -R $REMOTE_OWNER_Q $REMOTE_DIR_Q"
 
-echo "Remote directory ready."
+echo "Remote addons directory ready."
 
 # Transfer addons using rsync
 echo "Transferring addons using rsync..."
@@ -167,14 +187,16 @@ ssh "${SSH_OPTS[@]}" "$REMOTE" \
 echo "Deployment completed successfully."
 '@
 
+                            # Execute deployment through WSL
                             Write-Host "Starting WSL deployment..."
 
-                            & wsl.exe -d $env:WSL_DISTRO -- bash -lc $bashScript _ `
+                            & $wslExe -d $env:WSL_DISTRO -- bash -s -- `
                                 "$keyWsl" `
                                 "$workspaceWsl" `
                                 "$env:SSH_USERNAME" `
                                 "$env:EC2_HOST" `
-                                "$env:CUSTOM_ADDONS_PATH"
+                                "$env:CUSTOM_ADDONS_PATH" `
+                                $bashScript
 
                             if ($LASTEXITCODE -ne 0) {
                                 throw "WSL deployment failed"
