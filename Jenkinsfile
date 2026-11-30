@@ -24,8 +24,7 @@ pipeline {
                 echo 'Test completed.'
             }
         }
-
-
+        
 stage('Deploy') {
     steps {
         echo 'Deploying using Windows PowerShell and rsync...'
@@ -44,11 +43,31 @@ stage('Deploy') {
                 $keyFile = $env:SSH_PRIVATE_KEY
 
                 try {
-                    # Restrict private key permissions
+                    # Verify private key file
+                    if (-not (Test-Path $keyFile)) {
+                        throw "SSH private key file not found: $keyFile"
+                    }
+
+                    # Restrict private key permissions using Windows icacls
+                    $icacls = "$env:WINDIR\\System32\\icacls.exe"
+
+                    if (-not (Test-Path $icacls)) {
+                        throw "icacls.exe not found at: $icacls"
+                    }
+
                     $currentUser = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
 
-                    icacls $keyFile /inheritance:r | Out-Null
-                    icacls $keyFile /grant:r "$($currentUser):(R)" | Out-Null
+                    Write-Host "Configuring private key permissions for $currentUser..."
+
+                    & $icacls $keyFile /inheritance:r
+                    if ($LASTEXITCODE -ne 0) {
+                        throw "Failed to remove inherited private key permissions"
+                    }
+
+                    & $icacls $keyFile /grant:r "$($currentUser):(R)"
+                    if ($LASTEXITCODE -ne 0) {
+                        throw "Failed to set private key permissions"
+                    }
 
                     Write-Host "Private key permissions updated."
 
@@ -110,6 +129,7 @@ stage('Deploy') {
         }
     }
 }
+
 
     }
 }
