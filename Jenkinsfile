@@ -102,10 +102,10 @@ stage('Deploy') {
                     # Transfer addons using rsync
                     Write-Host "Transferring addons..."
 
-                    & rsync -avz `
-                        -e "ssh -i `"$keyFile`" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL" `
-                        "custom_addons/" `
-                        "${remote}:$($env:CUSTOM_ADDONS_PATH)/"
+                    & scp -i $keyFile `
+    -o StrictHostKeyChecking=accept-new `
+    -r "$env:WORKSPACE\custom_addons\*" `
+    "$SSH_USERNAME@$EC2_HOST`:$CUSTOM_ADDONS_PATH/"
 
                     if ($LASTEXITCODE -ne 0) {
                         throw "Rsync deployment failed"
