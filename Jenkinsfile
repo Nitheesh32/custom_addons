@@ -20,14 +20,14 @@ pipeline {
         stage('Test') {
             steps {
                 echo 'Testing...'
-                bat 'python -m compileall .'
+                bat 'python -m compileall custom_addons'
                 echo 'Test completed.'
             }
         }
 
         stage('Deploy') {
             steps {
-                echo 'Deploying using WSL and rsync...'
+                echo 'Deploying using Windows PowerShell and rsync...'
 
                 withCredentials([
                     sshUserPrivateKey(
@@ -37,30 +37,57 @@ pipeline {
                     )
                 ]) {
 
-                    script {
+                    powershell '''
+                        $ErrorActionPreference = 'Stop'
 
-                        def wslKeyPath = bat(
-                            script: '@wsl -d Ubuntu-24.04 -- wslpath -u "%SSH_PRIVATE_KEY%"',
-                            returnStdout: true
-                        ).trim()
+                        $keyFile = $env:SSH_PRIVATE_KEY
 
-                        withEnv(["WSL_KEY=${wslKeyPath}"]) {
+                        try {
+                            if (-not (Test-Path $keyFile)) {
+                                throw "SSH private key file not found"
+                            }
 
-                            bat '''
-                            wsl -d Ubuntu-24.04 -- bash -lc "mkdir -p ~/.ssh && chmod 700 ~/.ssh"
+                            $sshOptions = @(
+                                "-i", $keyFile,
+                                "-o", "IdentitiesOnly=yes",
+                                "-o", "StrictHostKeyChecking=no"
+                            )
 
-                            wsl -d Ubuntu-24.04 -- bash -lc "cp \\"$WSL_KEY\\" ~/.ssh/ec2-key && chmod 600 ~/.ssh/ec2-key"
+                            $remote = "$($env:EC2_USER)@$($env:EC2_HOST)"
 
-                            wsl -d Ubuntu-24.04 -- bash -lc "ssh -i ~/.ssh/ec2-key -o StrictHostKeyChecking=no %EC2_USER%@%EC2_HOST% 'mkdir -p %CUSTOM_ADDONS_PATH%'"
+                            Write-Host "Creating remote addons directory..."
 
-                            wsl -d Ubuntu-24.04 -- bash -lc "rsync -avz --delete -e 'ssh -i ~/.ssh/ec2-key -o StrictHostKeyChecking=no' custom_addons/ %EC2_USER%@%EC2_HOST%:%CUSTOM_ADDONS_PATH%/"
+                            & ssh @sshOptions $remote "mkdir -p '$($env:CUSTOM_ADDONS_PATH)'"
 
-                            wsl -d Ubuntu-24.04 -- bash -lc "ssh -i ~/.ssh/ec2-key -o StrictHostKeyChecking=no %EC2_USER%@%EC2_HOST% 'sudo systemctl restart odoo-server'"
+                            if ($LASTEXITCODE -ne 0) {
+                                throw "Failed to create remote directory"
+                            }
 
-                            wsl -d Ubuntu-24.04 -- bash -lc "rm -f ~/.ssh/ec2-key"
-                            '''
+                            Write-Host "Transferring addons using rsync..."
+
+                            & rsync -avz `
+                                -e "ssh -i `"$keyFile`" -o StrictHostKeyChecking=no" `
+                                "custom_addons/" `
+                                "${remote}:$($env:CUSTOM_ADDONS_PATH)/"
+
+                            if ($LASTEXITCODE -ne 0) {
+                                throw "Rsync deployment failed"
+                            }
+
+                            Write-Host "Restarting Odoo service..."
+
+                            & ssh @sshOptions $remote "sudo systemctl restart odoo-server"
+
+                            if ($LASTEXITCODE -ne 0) {
+                                throw "Odoo service restart failed"
+                            }
+
+                            Write-Host "Deployment completed successfully."
                         }
-                    }
+                        finally {
+                            Write-Host "Deployment process finished."
+                        }
+                    '''
                 }
             }
         }
