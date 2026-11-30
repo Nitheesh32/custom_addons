@@ -1,16 +1,22 @@
+
 pipeline {
     agent any
+
     environment {
         EC2_HOST = credentials('ec2-instance')
         EC2_USER = credentials('ec2-user')
         CUSTOM_ADDONS_PATH = credentials('addons-path')
     }
+
     stages {
+
         stage('Checkout') {
             steps {
-                git branch: 'main', url: 'https://github.com/Nitheesh32/custom_addons.git'
+                git branch: 'main',
+                    url: 'https://github.com/Nitheesh32/custom_addons.git'
             }
         }
+
         stage('Test') {
             steps {
                 echo 'Testing...'
@@ -18,43 +24,43 @@ pipeline {
                 echo 'Test completed.'
             }
         }
+
         stage('Deploy') {
             steps {
-                echo 'Deploying...'
-                withCredentials([sshUserPrivateKey(credentialsId: 'EC2_SSH_PRIVATE_KEY',keyFileVariable: 'SSH_PRIVATE_KEY',usernameVariable: 'SSH_USERNAME')]) {
-                    writeFile file: 'deploy.ps1', text: '''
-                        $ErrorActionPreference = 'Stop'
-                        $keyFile = Join-Path $env:TEMP ("odoo-deploy-{0}.key" -f [guid]::NewGuid().ToString())
+                echo 'Deploying using WSL and rsync...'
 
-                        try {
-                            [System.IO.File]::WriteAllText($keyFile, $env:SSH_PRIVATE_KEY, [System.Text.Encoding]::ASCII)
-                            $sshOptions = @( '-i', $keyFile, '-o', 'IdentitiesOnly=yes', '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=NUL')
-                            $remote = "$($env:EC2_USER)@$($env:EC2_HOST)"
+                withCredentials([
+                    sshUserPrivateKey(
+                        credentialsId: 'EC2_SSH_PRIVATE_KEY',
+                        keyFileVariable: 'SSH_PRIVATE_KEY',
+                        usernameVariable: 'SSH_USERNAME'
+                    )
+                ]) {
 
-                            & ssh @sshOptions $remote "mkdir -p '$($env:CUSTOM_ADDONS_PATH)'"
-                            if ($LASTEXITCODE -ne 0) {
-                                throw "Failed to create remote custom addons directory (exit code $LASTEXITCODE)"
-                            }
+                    script {
 
-                            Get-ChildItem -Force 'custom_addons' | ForEach-Object {
-                                & scp @sshOptions -r $_.FullName "${remote}:$($env:CUSTOM_ADDONS_PATH)/"
-                                if ($LASTEXITCODE -ne 0) {
-                                    throw "Failed to copy $($_.Name) to the EC2 instance (exit code $LASTEXITCODE)"
-                                }
-                            }
+                        def wslKeyPath = bat(
+                            script: '@wsl -d Ubuntu-24.04 -- wslpath -u "%SSH_PRIVATE_KEY%"',
+                            returnStdout: true
+                        ).trim()
 
-                            & ssh @sshOptions $remote 'systemctl restart your-service'
-                            if ($LASTEXITCODE -ne 0) {
-                                throw "Failed to restart the remote service (exit code $LASTEXITCODE)"
-                            }
+                        withEnv(["WSL_KEY=${wslKeyPath}"]) {
+
+                            bat '''
+                            wsl -d Ubuntu-24.04 -- bash -lc "mkdir -p ~/.ssh && chmod 700 ~/.ssh"
+
+                            wsl -d Ubuntu-24.04 -- bash -lc "cp \\"$WSL_KEY\\" ~/.ssh/ec2-key && chmod 600 ~/.ssh/ec2-key"
+
+                            wsl -d Ubuntu-24.04 -- bash -lc "ssh -i ~/.ssh/ec2-key -o StrictHostKeyChecking=no %EC2_USER%@%EC2_HOST% 'mkdir -p %CUSTOM_ADDONS_PATH%'"
+
+                            wsl -d Ubuntu-24.04 -- bash -lc "rsync -avz --delete -e 'ssh -i ~/.ssh/ec2-key -o StrictHostKeyChecking=no' custom_addons/ %EC2_USER%@%EC2_HOST%:%CUSTOM_ADDONS_PATH%/"
+
+                            wsl -d Ubuntu-24.04 -- bash -lc "ssh -i ~/.ssh/ec2-key -o StrictHostKeyChecking=no %EC2_USER%@%EC2_HOST% 'sudo systemctl restart odoo-server'"
+
+                            wsl -d Ubuntu-24.04 -- bash -lc "rm -f ~/.ssh/ec2-key"
+                            '''
                         }
-                        finally {
-                            if (Test-Path -LiteralPath $keyFile) {
-                                Remove-Item -LiteralPath $keyFile -Force
-                            }
-                        }
-                    '''
-                    bat 'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File deploy.ps1'
+                    }
                 }
             }
         }
