@@ -112,25 +112,11 @@ pipeline {
                                 throw "WSL cannot read Jenkins SSH credential"
                             }
 
-                            # Ensure Linux SSH permissions
-                            & $wslExe -d $env:WSL_DISTRO -- chmod 600 "$keyWsl"
-
-                            if ($LASTEXITCODE -ne 0) {
-                                throw "Unable to set SSH key permissions. Check WSL metadata settings."
-                            }
-
-                            # Verify permissions
-                            & $wslExe -d $env:WSL_DISTRO -- bash -lc "test `$(stat -c %a '$keyWsl') = 600"
-
-                            if ($LASTEXITCODE -ne 0) {
-                                throw "SSH private key permissions are not 600"
-                            }
-
                             # Bash deployment script
                             $bashScript = @'
 set -euo pipefail
 
-KEY_FILE="$1"
+KEY_SOURCE="$1"
 WORKSPACE="$2"
 SSH_USER="$3"
 EC2_HOST="$4"
@@ -141,8 +127,18 @@ SOURCE_DIR="$WORKSPACE/custom_addons"
 
 echo "Checking deployment source..."
 
-if [ ! -r "$KEY_FILE" ]; then
+if [ ! -r "$KEY_SOURCE" ]; then
     echo "Jenkins SSH key is not readable"
+    exit 1
+fi
+
+KEY_FILE=$(mktemp /tmp/jenkins-ssh-key.XXXXXX)
+trap 'rm -f -- "$KEY_FILE"' EXIT
+cp -- "$KEY_SOURCE" "$KEY_FILE"
+chmod 600 "$KEY_FILE"
+
+if [ "$(stat -c %a "$KEY_FILE")" != 600 ]; then
+    echo "SSH private key permissions are not 600"
     exit 1
 fi
 
@@ -208,6 +204,8 @@ ssh "${SSH_OPTS[@]}" "$REMOTE" \
 
 echo "Deployment completed successfully."
 '@
+
+                            $bashScript = $bashScript.Replace("`r`n", "`n")
 
                             # Execute Bash script through WSL
                             Write-Host "Starting WSL deployment..."
