@@ -44,60 +44,84 @@ pipeline {
 
                         try {
 
-                            # Locate WSL executable
+                            # Locate WSL
                             $wslExe = "$env:WINDIR\\System32\\wsl.exe"
 
-                            if (-not (Test-Path $wslExe)) {
-                                throw "WSL executable not found: $wslExe"
+                            if (!(Test-Path $wslExe)) {
+                                throw "WSL executable not found"
                             }
 
                             Write-Host "WSL executable: $wslExe"
 
-                            # Verify private key
+                            # Fetch Jenkins GUI credential
                             $keyFile = $env:SSH_PRIVATE_KEY
+                            $sshUser = $env:SSH_USERNAME
 
-                            if (-not (Test-Path $keyFile)) {
-                                throw "SSH private key not found: $keyFile"
+                            if (!(Test-Path $keyFile)) {
+                                throw "Jenkins SSH credential file not found"
                             }
 
-                            # Check WSL distribution
+                            Write-Host "Jenkins SSH credential fetched successfully."
+
+                            # Check WSL
                             Write-Host "Checking WSL distribution..."
 
-                            & $wslExe -d $env:WSL_DISTRO -- bash -c "whoami"
+                            & $wslExe -d $env:WSL_DISTRO -- whoami
 
                             if ($LASTEXITCODE -ne 0) {
-                                throw "Unable to access WSL distribution: $env:WSL_DISTRO"
+                                throw "Cannot access WSL distribution"
                             }
 
                             # Check SSH and rsync
                             Write-Host "Checking SSH and rsync..."
 
-                            & $wslExe -d $env:WSL_DISTRO -- bash -c "command -v ssh && command -v rsync"
+                            & $wslExe -d $env:WSL_DISTRO -- bash -lc "command -v ssh && command -v rsync"
 
                             if ($LASTEXITCODE -ne 0) {
-                                throw "SSH or rsync is missing in WSL"
+                                throw "SSH or rsync is missing"
                             }
 
-                            # Convert Windows paths to Linux paths
-                            Write-Host "Converting paths for WSL..."
+                            # Convert Windows paths manually
+                            function Convert-ToWslPath($windowsPath) {
 
-                            $keyWsl = & $wslExe -d $env:WSL_DISTRO -- wslpath -u "$keyFile"
+                                if ($windowsPath -notmatch '^([A-Za-z]):\\(.*)$') {
+                                    throw "Invalid Windows path: $windowsPath"
+                                }
 
-                            if ($LASTEXITCODE -ne 0) {
-                                throw "Failed to convert SSH key path"
+                                $drive = $matches[1].ToLower()
+                                $remaining = $matches[2] -replace '\\', '/'
+
+                                return "/mnt/$drive/$remaining"
                             }
 
-                            $workspaceWsl = & $wslExe -d $env:WSL_DISTRO -- wslpath -u "$env:WORKSPACE"
+                            Write-Host "Converting Windows paths..."
 
-                            if ($LASTEXITCODE -ne 0) {
-                                throw "Failed to convert workspace path"
-                            }
-
-                            $keyWsl = ($keyWsl | Out-String).Trim()
-                            $workspaceWsl = ($workspaceWsl | Out-String).Trim()
+                            $keyWsl = Convert-ToWslPath $keyFile
+                            $workspaceWsl = Convert-ToWslPath $env:WORKSPACE
 
                             Write-Host "WSL key path: $keyWsl"
                             Write-Host "WSL workspace: $workspaceWsl"
+
+                            # Verify WSL can read Jenkins credential
+                            & $wslExe -d $env:WSL_DISTRO -- test -r "$keyWsl"
+
+                            if ($LASTEXITCODE -ne 0) {
+                                throw "WSL cannot read Jenkins SSH credential"
+                            }
+
+                            # Ensure Linux SSH permissions
+                            & $wslExe -d $env:WSL_DISTRO -- chmod 600 "$keyWsl"
+
+                            if ($LASTEXITCODE -ne 0) {
+                                throw "Unable to set SSH key permissions. Check WSL metadata settings."
+                            }
+
+                            # Verify permissions
+                            & $wslExe -d $env:WSL_DISTRO -- bash -lc "test `$(stat -c %a '$keyWsl') = 600"
+
+                            if ($LASTEXITCODE -ne 0) {
+                                throw "SSH private key permissions are not 600"
+                            }
 
                             # Bash deployment script
                             $bashScript = @'
@@ -114,8 +138,8 @@ SOURCE_DIR="$WORKSPACE/custom_addons"
 
 echo "Checking deployment source..."
 
-if [ ! -f "$KEY_FILE" ]; then
-    echo "SSH key file not found: $KEY_FILE"
+if [ ! -r "$KEY_FILE" ]; then
+    echo "Jenkins SSH key is not readable"
     exit 1
 fi
 
@@ -124,19 +148,12 @@ if [ ! -d "$SOURCE_DIR" ]; then
     exit 1
 fi
 
-command -v ssh >/dev/null || exit 1
-command -v rsync >/dev/null || exit 1
+command -v ssh >/dev/null
+command -v rsync >/dev/null
 
-# Create Linux temporary copy of SSH key
-TEMP_KEY=$(mktemp)
-trap 'rm -f "$TEMP_KEY"' EXIT
-
-cp "$KEY_FILE" "$TEMP_KEY"
-chmod 600 "$TEMP_KEY"
-
-# SSH options
+# Use the exact key file provided by Jenkins
 SSH_OPTS=(
-    -i "$TEMP_KEY"
+    -i "$KEY_FILE"
     -o IdentitiesOnly=yes
     -o StrictHostKeyChecking=accept-new
     -o LogLevel=ERROR
@@ -148,7 +165,7 @@ ssh "${SSH_OPTS[@]}" "$REMOTE" "whoami"
 
 echo "SSH connection successful."
 
-# Create remote addons directory
+# Prepare remote directory
 echo "Creating remote addons directory..."
 
 REMOTE_DIR_Q=$(printf '%q' "$ADDONS_PATH")
@@ -159,15 +176,17 @@ ssh "${SSH_OPTS[@]}" "$REMOTE" \
 
 echo "Remote addons directory ready."
 
-# Transfer addons using rsync
-echo "Transferring addons using rsync..."
+# Deploy using rsync
+echo "Transferring custom addons..."
+
+RSYNC_SSH="ssh -i '$KEY_FILE' -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o LogLevel=ERROR"
 
 rsync -az \
     --human-readable \
     --itemize-changes \
     --exclude='__pycache__/' \
     --exclude='*.pyc' \
-    -e "ssh -i $TEMP_KEY -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o LogLevel=ERROR" \
+    -e "$RSYNC_SSH" \
     "$SOURCE_DIR/" \
     "$REMOTE:$ADDONS_PATH/"
 
@@ -187,16 +206,15 @@ ssh "${SSH_OPTS[@]}" "$REMOTE" \
 echo "Deployment completed successfully."
 '@
 
-                            # Execute deployment through WSL
+                            # Execute Bash script through WSL
                             Write-Host "Starting WSL deployment..."
 
-                            & $wslExe -d $env:WSL_DISTRO -- bash -s -- `
+                            $bashScript | & $wslExe -d $env:WSL_DISTRO -- bash -s -- `
                                 "$keyWsl" `
                                 "$workspaceWsl" `
-                                "$env:SSH_USERNAME" `
+                                "$sshUser" `
                                 "$env:EC2_HOST" `
-                                "$env:CUSTOM_ADDONS_PATH" `
-                                $bashScript
+                                "$env:CUSTOM_ADDONS_PATH"
 
                             if ($LASTEXITCODE -ne 0) {
                                 throw "WSL deployment failed"
