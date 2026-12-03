@@ -84,12 +84,15 @@ pipeline {
                             # Convert Windows paths manually
                             function Convert-ToWslPath($windowsPath) {
 
-                                if ($windowsPath -notmatch '^([A-Za-z]):\\(.*)$') {
+                                if ($windowsPath.Length -lt 3 -or
+                                    $windowsPath[1] -ne ':' -or
+                                    $windowsPath[2] -ne [char]92 -or
+                                    $windowsPath[0] -notmatch '^[A-Za-z]$') {
                                     throw "Invalid Windows path: $windowsPath"
                                 }
 
-                                $drive = $matches[1].ToLower()
-                                $remaining = $matches[2] -replace '\\', '/'
+                                $drive = $windowsPath[0].ToString().ToLowerInvariant()
+                                $remaining = $windowsPath.Substring(3).Replace([char]92, '/')
 
                                 return "/mnt/$drive/$remaining"
                             }
